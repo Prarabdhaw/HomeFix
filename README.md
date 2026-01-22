@@ -62,14 +62,6 @@ When a user submits a service booking request, the data is sent to the server wh
 ![About](https://github.com/Prarabdhaw/HomeFix/blob/07ad02aab852875688f836e821b6c81ea10257d7/about.png)
 
 
-**Suggested screenshots:**
-- Home page  
-- Service selection page  
-- Booking form  
-- Booking confirmation page  
-- Database or admin panel (optional)
-
-> 📌 Screenshots should be added inside a `/screenshots` folder and properly labeled.
 
 ---
 

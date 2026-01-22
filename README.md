@@ -54,7 +54,13 @@ When a user submits a service booking request, the data is sent to the server wh
 ---
 
 ## 🖼️ Screenshots
-This section contains screenshots of the HomeFix system during execution.
+![Registration](https://github.com/Prarabdhaw/HomeFix/blob/07ad02aab852875688f836e821b6c81ea10257d7/registration.png)
+![Login](https://github.com/Prarabdhaw/HomeFix/blob/07ad02aab852875688f836e821b6c81ea10257d7/login.png)
+![Index](https://github.com/Prarabdhaw/HomeFix/blob/07ad02aab852875688f836e821b6c81ea10257d7/index.png)
+![Book Services](https://github.com/Prarabdhaw/HomeFix/blob/07ad02aab852875688f836e821b6c81ea10257d7/book_service.png)
+![View Bookings](https://github.com/Prarabdhaw/HomeFix/blob/07ad02aab852875688f836e821b6c81ea10257d7/view_booking.png)
+![About](https://github.com/Prarabdhaw/HomeFix/blob/07ad02aab852875688f836e821b6c81ea10257d7/about.png)
+
 
 **Suggested screenshots:**
 - Home page  

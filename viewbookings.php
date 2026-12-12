@@ -1,333 +1,264 @@
 
 <?php
-include 'dbconnect.php';
-
 session_name("HomeFix");
 session_start();
 
-// Check whether the customer is logged in
+require_once 'dbconnect.php';
+
+// Protect the page
 if (!isset($_SESSION['Login']) || empty($_SESSION['Login'])) {
-    header('Location: registration.php');
+    header("Location: registration.php");
     exit();
 }
 
-$Profile = $_SESSION['Login'];
+$email = $_SESSION['Login'];
 
-// Fetch customer information securely
-$stmt = mysqli_prepare(
-    $conn,
-    "SELECT Id, Name, Email FROM userdata WHERE Email = ?"
-);
+// Fetch authenticated customer
+$userSql = "SELECT Name, Email FROM userdata WHERE Email = ? LIMIT 1";
+$userStmt = mysqli_prepare($conn, $userSql);
 
-mysqli_stmt_bind_param($stmt, "s", $Profile);
-mysqli_stmt_execute($stmt);
+if (!$userStmt) {
+    die("Unable to load your account. Please try again later.");
+}
 
-$userResult = mysqli_stmt_get_result($stmt);
+mysqli_stmt_bind_param($userStmt, "s", $email);
+mysqli_stmt_execute($userStmt);
+
+$userResult = mysqli_stmt_get_result($userStmt);
 $user = mysqli_fetch_assoc($userResult);
 
-mysqli_stmt_close($stmt);
+mysqli_stmt_close($userStmt);
 
-// If the session belongs to a nonexistent user
 if (!$user) {
-    session_unset();
+    $_SESSION = [];
     session_destroy();
 
-    header('Location: registration.php');
+    header("Location: login.php");
     exit();
 }
 
-// Fetch bookings belonging only to the logged-in customer
-$stmt = mysqli_prepare(
-    $conn,
-    "SELECT BId, Name, Email, Phone, Address, Service, VisitDate, VisitTime
-     FROM bookings
-     WHERE Email = ?
-     ORDER BY BId DESC"
-);
+$customerName = $user['Name'];
+$customerEmail = $user['Email'];
 
-mysqli_stmt_bind_param($stmt, "s", $Profile);
-mysqli_stmt_execute($stmt);
+// Fetch only this customer's bookings
+$bookingSql = "SELECT BId, Name, Email, Phone, Address,
+                      Service, VisitDate, VisitTime
+               FROM bookings
+               WHERE Email = ?
+               ORDER BY BId DESC";
 
-$bookingResult = mysqli_stmt_get_result($stmt);
+$bookingStmt = mysqli_prepare($conn, $bookingSql);
 
-// Escape customer email for display
-$customerEmail = htmlspecialchars($user['Email'], ENT_QUOTES, 'UTF-8');
+if (!$bookingStmt) {
+    die("Unable to load your bookings. Please try again later.");
+}
+
+mysqli_stmt_bind_param($bookingStmt, "s", $customerEmail);
+mysqli_stmt_execute($bookingStmt);
+
+$bookingResult = mysqli_stmt_get_result($bookingStmt);
 ?>
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>My Bookings - HomeFix</title>
 
-    <style>
-    * {
-        margin: 0;
-        padding: 0;
-        box-sizing: border-box;
-        font-family: 'Roboto', sans-serif;
-    }
+    <title>My Bookings | HomeFix</title>
 
-    body {
-        background-color: #f5f5f5;
-        color: #333;
-        width: 100%;
-    }
-
-    header {
-        background: linear-gradient(to right, #009688, #4caf50);
-        color: white;
-        padding-bottom: 20px;
-        width: 100%;
-        max-width: 100vw;
-    }
-
-    nav {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 20px 60px;
-    }
-
-    .logo {
-        font-size: 1.8em;
-        font-weight: bold;
-    }
-
-    .nav-links {
-        list-style: none;
-        display: flex;
-        gap: 30px;
-    }
-
-    .nav-links li a {
-        color: white;
-        text-decoration: none;
-        font-weight: 500;
-    }
-
-    .hero {
-        text-align: center;
-        margin-top: 40px;
-    }
-
-    .hero h1 {
-        font-size: 2.5em;
-        margin-bottom: 10px;
-    }
-
-    .hero p {
-        font-size: 1.2em;
-        margin-bottom: 20px;
-    }
-
-    .table-container {
-        width: 95%;
-        margin: 30px auto 100px;
-        overflow-x: auto;
-    }
-
-    table {
-        width: 100%;
-        min-width: 900px;
-        text-align: center;
-        border-collapse: collapse;
-        color: white;
-        background: white;
-    }
-
-    th {
-        background: #4caf50;
-        color: white;
-    }
-
-    td {
-        color: black;
-        background: white;
-    }
-
-    table th,
-    table td {
-        padding: 12px 10px;
-        border: 1px solid #ddd;
-    }
-
-    .action-button {
-        display: inline-block;
-        background-color: #009688;
-        border-radius: 100px;
-        padding: 8px 16px;
-        margin: 4px;
-        border: none;
-        cursor: pointer;
-    }
-
-    .action-button a {
-        color: white;
-        text-decoration: none;
-    }
-
-    .action-button:hover {
-        background-color: #00796b;
-    }
-
-    .empty-message {
-        text-align: center;
-        padding: 25px;
-        color: #555;
-        background: white;
-    }
-
-    footer {
-        background-color: #333;
-        color: #fff;
-        padding: 20px 0;
-        text-align: center;
-        width: 100%;
-        margin-top: 30px;
-    }
-
-    @media (max-width: 768px) {
-        nav {
-            flex-direction: column;
-            gap: 20px;
-            padding: 20px;
-        }
-
-        .nav-links {
-            flex-wrap: wrap;
-            justify-content: center;
-            gap: 15px;
-        }
-
-        .hero h1 {
-            font-size: 2em;
-        }
-    }
-    </style>
+    <link rel="stylesheet" href="assets/css/style.css">
 </head>
 
 <body>
 
-<header>
-    <nav>
-        <div class="logo">HomeFix</div>
+    <!-- Navigation -->
+    <nav class="navbar">
 
-        <ul class="nav-links">
-            <li><a href="index.php">Home</a></li>
-            <li><a href="index.php#services">Services</a></li>
-            <li><a href="viewbookings.php">Bookings</a></li>
-            <li><a href="about.php">About</a></li>
+        <a href="index.php" class="logo">
+            HOME<span>FIX</span>
+        </a>
 
-            <li>
-                <a href="logout.php"
-                   onclick="return confirm('Are you sure you want to Logout?')">
-                    Log Out
-                </a>
-            </li>
+        <div class="nav-links">
+            <a href="index.php">Home</a>
+            <a href="index.php#services">Services</a>
+            <a href="viewbookings.php" class="active">My Bookings</a>
+            <a href="about.php">About Us</a>
+            <a href="logout.php" class="logout-link">Log Out</a>
+        </div>
 
-            <li><a href="#">👤<?= $customerEmail ?></a></li>
-        </ul>
+        <div class="nav-user">
+            Welcome,
+            <strong>
+                <?php echo htmlspecialchars($customerName, ENT_QUOTES, 'UTF-8'); ?>
+            </strong>
+        </div>
+
     </nav>
 
-    <div class="hero">
-        <h1>Your Bookings</h1>
-        <p>Track Your Booking</p>
-    </div>
-</header>
 
-<div class="table-container">
+    <!-- Page Header -->
+    <section class="page-header">
 
-    <table>
-        <thead>
-            <tr>
-                <th>Name</th>
-                <th>Email</th>
-                <th>Phone</th>
-                <th>Address</th>
-                <th>Service</th>
-                <th>Preferred Date</th>
-                <th>Preferred Time</th>
-                <th>Actions</th>
-            </tr>
-        </thead>
+        <h1>My Bookings</h1>
 
-        <tbody>
-            <?php if (mysqli_num_rows($bookingResult) > 0): ?>
+        <p>
+            View and manage your home service appointments.
+        </p>
 
-                <?php while ($booking = mysqli_fetch_assoc($bookingResult)): ?>
+    </section>
 
-                    <tr>
-                        <td>
-                            <?= htmlspecialchars($booking['Name'], ENT_QUOTES, 'UTF-8') ?>
-                        </td>
 
-                        <td>
-                            <?= htmlspecialchars($booking['Email'], ENT_QUOTES, 'UTF-8') ?>
-                        </td>
+    <!-- Bookings Section -->
+    <main class="container">
 
-                        <td>
-                            <?= htmlspecialchars($booking['Phone'], ENT_QUOTES, 'UTF-8') ?>
-                        </td>
+        <?php if (isset($_GET['booking']) && $_GET['booking'] === 'success'): ?>
 
-                        <td>
-                            <?= htmlspecialchars($booking['Address'], ENT_QUOTES, 'UTF-8') ?>
-                        </td>
+            <div class="alert alert-success">
+                Your booking has been successfully submitted!
+            </div>
 
-                        <td>
-                            <?= htmlspecialchars($booking['Service'], ENT_QUOTES, 'UTF-8') ?>
-                        </td>
+        <?php endif; ?>
 
-                        <td>
-                            <?= htmlspecialchars($booking['VisitDate'], ENT_QUOTES, 'UTF-8') ?>
-                        </td>
 
-                        <td>
-                            <?= htmlspecialchars($booking['VisitTime'], ENT_QUOTES, 'UTF-8') ?>
-                        </td>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:15px; flex-wrap:wrap; margin-bottom:25px;">
 
-                        <td>
-                            <button class="action-button">
-                                <a href="delete.php?BId=<?= (int)$booking['BId'] ?>"
-                                   onclick="return confirm('Are you sure you want to cancel this booking?')">
-                                    Cancel
-                                </a>
-                            </button>
+            <div>
+                <h2 style="color:#087F8C;">Your Service Appointments</h2>
 
-                            <br>
+                <p style="color:#718096;">
+                    Manage all your existing bookings from here.
+                </p>
+            </div>
 
-                            <button class="action-button">
-                                <a href="update.php?BId=<?= (int)$booking['BId'] ?>">
-                                    Edit
-                                </a>
-                            </button>
-                        </td>
-                    </tr>
+            <a href="booknow.php" class="btn">
+                + Book New Service
+            </a>
 
-                <?php endwhile; ?>
+        </div>
 
-            <?php else: ?>
 
-                <tr>
-                    <td colspan="8" class="empty-message">
-                        You have not made any bookings yet.
-                    </td>
-                </tr>
+        <?php if (mysqli_num_rows($bookingResult) > 0): ?>
 
-            <?php endif; ?>
-        </tbody>
-    </table>
+            <div class="table-container">
 
-</div>
+                <table>
 
-<footer>
-    <p>&copy; 2025 HomeFix. All rights reserved.</p>
-</footer>
+                    <thead>
 
-<?php
-mysqli_stmt_close($stmt);
-?>
+                        <tr>
+                            <th>Booking ID</th>
+                            <th>Service</th>
+                            <th>Phone</th>
+                            <th>Address</th>
+                            <th>Visit Date</th>
+                            <th>Visit Time</th>
+                            <th>Actions</th>
+                        </tr>
+
+                    </thead>
+
+                    <tbody>
+
+                        <?php while ($row = mysqli_fetch_assoc($bookingResult)): ?>
+
+                            <tr>
+
+                                <td>
+                                    #<?php echo htmlspecialchars((string)$row['BId'], ENT_QUOTES, 'UTF-8'); ?>
+                                </td>
+
+                                <td>
+                                    <strong>
+                                        <?php echo htmlspecialchars($row['Service'], ENT_QUOTES, 'UTF-8'); ?>
+                                    </strong>
+                                </td>
+
+                                <td>
+                                    <?php echo htmlspecialchars($row['Phone'], ENT_QUOTES, 'UTF-8'); ?>
+                                </td>
+
+                                <td>
+                                    <?php echo htmlspecialchars($row['Address'], ENT_QUOTES, 'UTF-8'); ?>
+                                </td>
+
+                                <td>
+                                    <?php echo htmlspecialchars($row['VisitDate'], ENT_QUOTES, 'UTF-8'); ?>
+                                </td>
+
+                                <td>
+                                    <?php echo htmlspecialchars(date('h:i A', strtotime($row['VisitTime'])), ENT_QUOTES, 'UTF-8'); ?>
+                                </td>
+
+                                <td>
+
+                                    <a
+                                        href="update.php?BId=<?php echo urlencode((string)$row['BId']); ?>"
+                                        class="btn btn-secondary"
+                                    >
+                                        Edit
+                                    </a>
+
+                                    <a
+                                        href="delete.php?BId=<?php echo urlencode((string)$row['BId']); ?>"
+                                        class="btn btn-danger"
+                                        onclick="return confirm('Are you sure you want to cancel this booking?');"
+                                    >
+                                        Cancel
+                                    </a>
+
+                                </td>
+
+                            </tr>
+
+                        <?php endwhile; ?>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        <?php else: ?>
+
+            <div class="empty-state">
+
+                <h3>No Bookings Yet</h3>
+
+                <p>
+                    You haven't scheduled any home services.
+                    Start by booking your first service.
+                </p>
+
+                <a href="booknow.php" class="btn">
+                    Book Your First Service
+                </a>
+
+            </div>
+
+        <?php endif; ?>
+
+        <?php
+        mysqli_stmt_close($bookingStmt);
+        ?>
+
+    </main>
+
+
+    <!-- Footer -->
+    <footer class="footer">
+
+        <p>
+            &copy; <?php echo date("Y"); ?> HomeFix.
+            All rights reserved.
+        </p>
+
+        <p style="margin-top:8px;">
+            Making home services simple and convenient.
+        </p>
+
+    </footer>
 
 </body>
 </html>

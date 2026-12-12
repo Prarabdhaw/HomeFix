@@ -1,57 +1,60 @@
-
 <?php
-include 'dbconnect.php';
-
 session_name("HomeFix");
 session_start();
 
-// Redirect if customer is already logged in
+require_once 'dbconnect.php';
+
+// Redirect users who are already logged in
 if (isset($_SESSION['Login']) && !empty($_SESSION['Login'])) {
-    header('Location: index.php');
+    header("Location: index.php");
     exit();
 }
 
-$loginMessage = "";
+$error = "";
+$email = "";
 
-// Handle login submission
-if (isset($_POST['Submit'])) {
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
-    $Email = trim($_POST['Email'] ?? '');
-    $Password = $_POST['Password'] ?? '';
+    $email = trim($_POST['Email'] ?? '');
+    $password = $_POST['Password'] ?? '';
 
-    // Validate input
-    if (empty($Email) || empty($Password)) {
-        $loginMessage = "Please enter your email and password.";
-    }
-    else {
+    if (empty($email) || empty($password)) {
+        $error = "Please enter both your email and password.";
+    } else {
 
-        // Fetch customer information securely
-        $stmt = mysqli_prepare(
-            $conn,
-            "SELECT Id, Name, Email, Password FROM userdata WHERE Email = ?"
-        );
+        $sql = "SELECT Id, Name, Email, Password
+                FROM userdata
+                WHERE Email = ?
+                LIMIT 1";
 
-        mysqli_stmt_bind_param($stmt, "s", $Email);
-        mysqli_stmt_execute($stmt);
+        $stmt = mysqli_prepare($conn, $sql);
 
-        $result = mysqli_stmt_get_result($stmt);
-        $row = mysqli_fetch_assoc($result);
+        if ($stmt) {
+            mysqli_stmt_bind_param($stmt, "s", $email);
+            mysqli_stmt_execute($stmt);
 
-        mysqli_stmt_close($stmt);
+            $result = mysqli_stmt_get_result($stmt);
+            $user = mysqli_fetch_assoc($result);
 
-        // Verify password securely
-        if ($row && password_verify($Password, $row['Password'])) {
+            mysqli_stmt_close($stmt);
 
-            // Regenerate session ID for security
-            session_regenerate_id(true);
+            if ($user && password_verify($password, $user['Password'])) {
 
-            $_SESSION['Login'] = $row['Email'];
+                // Generate a new session ID after authentication
+                session_regenerate_id(true);
 
-            header('Location: index.php');
-            exit();
-        }
-        else {
-            $loginMessage = "Invalid email or password.";
+                // Store the authenticated customer's email
+                $_SESSION['Login'] = $user['Email'];
+
+                header("Location: index.php");
+                exit();
+
+            } else {
+                $error = "Invalid email or password. Please try again.";
+            }
+
+        } else {
+            $error = "Something went wrong. Please try again later.";
         }
     }
 }
@@ -63,165 +66,83 @@ if (isset($_POST['Submit'])) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>Login - HomeFix</title>
+    <title>Login | HomeFix</title>
 
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            background-color: #f2f2f2;
-            margin: 0;
-            padding: 0;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-        }
-
-        h1 {
-            margin-top: 40px;
-            color: #333;
-        }
-
-        form {
-            background-color: #fff;
-            padding: 30px 40px;
-            border-radius: 10px;
-            box-shadow: 0px 4px 10px rgba(0, 0, 0, 0.1);
-            width: 300px;
-        }
-
-        input[type="email"],
-        input[type="password"] {
-            width: 100%;
-            padding: 10px;
-            margin-top: 5px;
-            margin-bottom: 20px;
-            border: 1px solid #ccc;
-            border-radius: 5px;
-            box-sizing: border-box;
-        }
-
-        input[type="submit"] {
-            background: linear-gradient(to right, #009688, #4caf50);
-            color: white;
-            padding: 10px 15px;
-            border: none;
-            border-radius: 5px;
-            cursor: pointer;
-            width: 100%;
-            font-weight: bold;
-        }
-
-        input[type="submit"]:hover {
-            background: linear-gradient(to right, #2c7a73ff, #228725ff);
-        }
-
-        label {
-            font-weight: bold;
-        }
-
-        a {
-            color: black;
-            text-decoration: none;
-        }
-
-        .registration {
-            text-align: center;
-        }
-
-        header {
-            background: linear-gradient(to right, #009688, #4caf50);
-            color: white;
-            padding-bottom: 0px;
-            width: 100%;
-            text-align: center;
-        }
-
-        nav {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 10px 20px;
-            width: 100%;
-            box-sizing: border-box;
-        }
-
-        .hero {
-            text-align: center;
-            margin-top: 40px;
-        }
-
-        .hero h1 {
-            font-size: 2.5em;
-            margin-bottom: 10px;
-            color: white;
-        }
-
-        .hero p {
-            font-size: 1.2em;
-            margin-bottom: 20px;
-        }
-
-        .logo {
-            font-size: 1.8em;
-            font-weight: bold;
-        }
-    </style>
+    <link rel="stylesheet" href="assets/css/style.css">
 </head>
 
 <body>
 
-<header>
-    <nav>
-        <div class="logo">HomeFix</div>
+    <nav class="navbar">
+        <a href="login.php" class="logo">
+            HOME<span>FIX</span>
+        </a>
+
+        <div class="nav-links">
+            <a href="login.php" class="active">Login</a>
+            <a href="registration.php">Create Account</a>
+        </div>
     </nav>
 
-    <div class="hero">
-        <h1>Book a Trusted Service</h1>
-        <p>Fast, Reliable, and Affordable Home Services</p>
-    </div>
-</header>
+    <main class="form-container">
 
-<h2>Login Form</h2>
+        <h2>Welcome Back!</h2>
 
-<form action="" method="POST">
+        <p style="text-align:center; color:#718096; margin-bottom:25px;">
+            Log in to manage your home service bookings.
+        </p>
 
-    <label for="email">Email:</label>
+        <?php if (!empty($error)): ?>
+            <div class="alert alert-error">
+                <?php echo htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?>
+            </div>
+        <?php endif; ?>
 
-    <input
-        type="email"
-        name="Email"
-        id="email"
-        value="<?php echo htmlspecialchars($_POST['Email'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
-        required
-    />
+        <form method="POST" action="login.php">
 
-    <label for="password">Password:</label>
+            <div class="form-group">
+                <label for="Email">Email Address</label>
 
-    <input
-        type="password"
-        name="Password"
-        id="password"
-        required
-    />
+                <input
+                    type="email"
+                    id="Email"
+                    name="Email"
+                    placeholder="Enter your email address"
+                    value="<?php echo htmlspecialchars($email, ENT_QUOTES, 'UTF-8'); ?>"
+                    required
+                    autocomplete="email"
+                >
+            </div>
 
-    <input type="submit" value="Login" name="Submit">
+            <div class="form-group">
+                <label for="Password">Password</label>
 
-    <br><br>
+                <input
+                    type="password"
+                    id="Password"
+                    name="Password"
+                    placeholder="Enter your password"
+                    required
+                    autocomplete="current-password"
+                >
+            </div>
 
-    <div class="registration">
-        <label for="Registration">
-            Create an account?
-            <a href="registration.php">Register</a>
-        </label>
-    </div>
+            <button type="submit" class="btn">
+                Login to HomeFix
+            </button>
 
-</form>
+        </form>
 
-<?php
-if (!empty($loginMessage)) {
-    echo "<script>alert(" . json_encode($loginMessage) . ");</script>";
-}
-?>
+        <div class="form-footer">
+            Don't have an account?
+            <a href="registration.php">Create an account</a>
+        </div>
+
+    </main>
+
+    <footer class="footer">
+        <p>&copy; <?php echo date("Y"); ?> HomeFix. All rights reserved.</p>
+    </footer>
 
 </body>
 </html>

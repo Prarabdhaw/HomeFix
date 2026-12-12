@@ -1,154 +1,292 @@
 
 <?php
-include 'dbconnect.php';
-
 session_name("HomeFix");
 session_start();
 
-// Check whether the customer is logged in
+require_once 'dbconnect.php';
+
+// Protect homepage: only logged-in customers can access it
 if (!isset($_SESSION['Login']) || empty($_SESSION['Login'])) {
-    header('Location: registration.php');
+    header("Location: registration.php");
     exit();
 }
 
-$Profile = $_SESSION['Login'];
+$email = $_SESSION['Login'];
 
-// Fetch customer information securely
-$stmt = mysqli_prepare(
-    $conn,
-    "SELECT Id, Name, Email FROM userdata WHERE Email = ?"
-);
+// Fetch authenticated customer details
+$sql = "SELECT Id, Name, Email FROM userdata WHERE Email = ? LIMIT 1";
+$stmt = mysqli_prepare($conn, $sql);
 
-mysqli_stmt_bind_param($stmt, "s", $Profile);
+if (!$stmt) {
+    die("Unable to load your account. Please try again later.");
+}
+
+mysqli_stmt_bind_param($stmt, "s", $email);
 mysqli_stmt_execute($stmt);
 
 $result = mysqli_stmt_get_result($stmt);
-$row = mysqli_fetch_assoc($result);
+$user = mysqli_fetch_assoc($result);
 
 mysqli_stmt_close($stmt);
 
-// If the session belongs to a nonexistent user
-if (!$row) {
-    session_unset();
+// End session if customer account no longer exists
+if (!$user) {
+    $_SESSION = [];
     session_destroy();
 
-    header('Location: registration.php');
+    header("Location: login.php");
     exit();
 }
 
-// Escape output
-$customerName = htmlspecialchars($row['Name'], ENT_QUOTES, 'UTF-8');
-$customerEmail = htmlspecialchars($row['Email'], ENT_QUOTES, 'UTF-8');
+$customerName = $user['Name'];
+$customerEmail = $user['Email'];
 ?>
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>HomeFix - Online Service Booking</title>
+    <title>HomeFix | Home Services Made Easy</title>
 
-    <link rel="stylesheet" href="index.css" />
+    <link rel="stylesheet" href="assets/css/style.css">
 </head>
 
 <body>
 
-<header>
-    <nav>
-        <div class="logo">HomeFix</div>
+    <!-- Navigation -->
+    <nav class="navbar">
 
-        <ul class="nav-links">
-            <li></li>
-            <li><a href="index.php">Home</a></li>
-            <li><a href="#services">Services</a></li>
-            <li><a href="viewbookings.php">Bookings</a></li>
-            <li><a href="about.php">About</a></li>
+        <a href="index.php" class="logo">
+            HOME<span>FIX</span>
+        </a>
 
-            <li>
-                <a href="logout.php"
-                   onclick="return confirm('Are you sure you want to Logout?')">
-                    Log Out
-                </a>
-            </li>
+        <div class="nav-links">
+            <a href="index.php" class="active">Home</a>
+            <a href="index.php#services">Services</a>
+            <a href="viewbookings.php">My Bookings</a>
+            <a href="about.php">About Us</a>
+            <a href="logout.php" class="logout-link">Log Out</a>
+        </div>
 
-            <li>
-                <a href="#">
-                    👤 <?php echo $customerEmail; ?>
-                </a>
-            </li>
-        </ul>
+        <div class="nav-user">
+            Welcome, <strong>
+                <?php echo htmlspecialchars($customerName, ENT_QUOTES, 'UTF-8'); ?>
+            </strong>
+        </div>
+
     </nav>
 
-    <div class="hero">
 
-        <h1>Welcome, <?php echo $customerName; ?>!</h1>
+    <!-- Hero Section -->
+    <section class="hero">
 
-        <br>
+        <div class="hero-content">
 
-        <h1>Book Trusted Services at Your Doorstep</h1>
+            <h1>
+                Your Home Deserves the Best Care
+            </h1>
 
-        <p>Fast, Reliable, and Affordable Home Services</p>
+            <p>
+                From plumbing and electrical repairs to cleaning and
+                appliance servicing, HomeFix connects you with reliable
+                home services whenever you need them.
+            </p>
 
-        <a href="booknow.php" class="btn">Book Now</a>
+            <a href="booknow.php" class="btn btn-secondary">
+                Book a Service
+            </a>
 
-    </div>
-</header>
-
-
-<section class="services" id="services">
-
-    <h2>Our Services</h2>
-
-    <div class="service-cards">
-
-        <div class="card">
-            <img src="https://img.icons8.com/color/96/plumber.png"
-                 alt="Plumber">
-
-            <h3>Plumber</h3>
-
-            <p>Expert plumbing services for leaks, repairs, and installations.</p>
         </div>
 
+    </section>
 
-        <div class="card">
-            <img src="https://img.icons8.com/?size=100&id=a89qqDGbpS4H&format=png&color=000000"
-                 alt="Electrician">
 
-            <h3>Electrician</h3>
+    <!-- Welcome Section -->
+    <section class="section">
 
-            <p>Professional electrical repairs, fittings, and wiring support.</p>
+        <div class="section-title">
+
+            <h2>
+                Welcome to HomeFix
+            </h2>
+
+            <p>
+                Making home maintenance simpler, easier and more convenient.
+            </p>
+
         </div>
 
+        <div class="card" style="text-align:center; max-width:900px; margin:0 auto;">
 
-        <div class="card">
-            <img src="https://img.icons8.com/color/96/broom.png"
-                 alt="House Cleaning">
+            <h2>
+                Hello,
+                <?php echo htmlspecialchars($customerName, ENT_QUOTES, 'UTF-8'); ?>!
+            </h2>
 
-            <h3>House Cleaning</h3>
+            <p>
+                Thank you for choosing HomeFix. Explore our services and
+                schedule your next home service appointment with ease.
+            </p>
 
-            <p>Deep cleaning services to keep your home sparkling clean.</p>
+            <a href="viewbookings.php" class="btn">
+                View My Bookings
+            </a>
+
         </div>
 
+    </section>
 
-        <div class="card">
-            <img src="https://img.icons8.com/color/96/appliances.png"
-                 alt="Appliance Servicing">
 
-            <h3>Appliance Servicing</h3>
+    <!-- Services Section -->
+    <section class="section" id="services">
 
-            <p>Servicing and repairs for your household appliances.</p>
+        <div class="section-title">
+
+            <h2>Our Services</h2>
+
+            <p>
+                Professional solutions for your everyday home maintenance needs.
+            </p>
+
         </div>
 
-    </div>
+        <div class="services-grid">
 
-</section>
+            <!-- Plumbing -->
+            <div class="service-card">
+
+                <img
+                    src="https://cdn-icons-png.flaticon.com/512/2933/2933245.png"
+                    alt="Plumbing service"
+                >
+
+                <h3>Plumbing</h3>
+
+                <p>
+                    Get help with leaking pipes, blocked drains,
+                    water connections and other plumbing problems.
+                </p>
+
+                <a href="booknow.php" class="btn">
+                    Book Now
+                </a>
+
+            </div>
 
 
-<footer>
-    <p>&copy; 2025 HomeFix. All rights reserved.</p>
-</footer>
+            <!-- Electrical -->
+            <div class="service-card">
+
+                <img
+                    src="https://cdn-icons-png.flaticon.com/512/2942/2942789.png"
+                    alt="Electrical service"
+                >
+
+                <h3>Electrical</h3>
+
+                <p>
+                    Find solutions for electrical faults, wiring,
+                    lighting installations and household electrical repairs.
+                </p>
+
+                <a href="booknow.php" class="btn">
+                    Book Now
+                </a>
+
+            </div>
+
+
+            <!-- House Cleaning -->
+            <div class="service-card">
+
+                <img
+                    src="https://cdn-icons-png.flaticon.com/512/995/995016.png"
+                    alt="House cleaning service"
+                >
+
+                <h3>House Cleaning</h3>
+
+                <p>
+                    Keep your home fresh and comfortable with
+                    professional household cleaning services.
+                </p>
+
+                <a href="booknow.php" class="btn">
+                    Book Now
+                </a>
+
+            </div>
+
+
+            <!-- Appliance Servicing -->
+            <div class="service-card">
+
+                <img
+                    src="https://cdn-icons-png.flaticon.com/512/3659/3659899.png"
+                    alt="Appliance servicing"
+                >
+
+                <h3>Appliance Servicing</h3>
+
+                <p>
+                    Get assistance with household appliance maintenance,
+                    troubleshooting and servicing.
+                </p>
+
+                <a href="booknow.php" class="btn">
+                    Book Now
+                </a>
+
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- Call to Action -->
+    <section class="section" style="padding-top:0;">
+
+        <div class="hero" style="min-height:280px; border-radius:12px;">
+
+            <div class="hero-content">
+
+                <h2 style="font-size:32px;">
+                    Need Help Around Your Home?
+                </h2>
+
+                <p>
+                    Schedule your service today and let HomeFix
+                    make home maintenance easier.
+                </p>
+
+                <a href="booknow.php" class="btn btn-secondary">
+                    Schedule a Service
+                </a>
+
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- Footer -->
+    <footer class="footer">
+
+        <p>
+            &copy; <?php echo date("Y"); ?> HomeFix.
+            All rights reserved.
+        </p>
+
+        <p style="margin-top:8px;">
+            Making home services simple and convenient.
+        </p>
+
+    </footer>
 
 </body>
 </html>

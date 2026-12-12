@@ -1,430 +1,421 @@
 
 <?php
-include 'dbconnect.php';
-
 session_name("HomeFix");
 session_start();
 
-// Check whether the customer is logged in
+require_once 'dbconnect.php';
+
+// Ensure customer is logged in
 if (!isset($_SESSION['Login']) || empty($_SESSION['Login'])) {
-    header('Location: registration.php');
+    header("Location: registration.php");
     exit();
 }
 
-$Profile = $_SESSION['Login'];
+$email = $_SESSION['Login'];
 
-// Validate booking ID
-$BId = filter_input(INPUT_GET, 'BId', FILTER_VALIDATE_INT);
+// Fetch authenticated customer
+$userSql = "SELECT Name, Email FROM userdata WHERE Email = ? LIMIT 1";
+$userStmt = mysqli_prepare($conn, $userSql);
 
-if (!$BId || $BId <= 0) {
-    header('Location: viewbookings.php');
-    exit();
+if (!$userStmt) {
+    die("Unable to load your account. Please try again later.");
 }
 
-// Fetch customer information securely
-$stmt = mysqli_prepare(
-    $conn,
-    "SELECT Id, Name, Email FROM userdata WHERE Email = ?"
-);
+mysqli_stmt_bind_param($userStmt, "s", $email);
+mysqli_stmt_execute($userStmt);
 
-mysqli_stmt_bind_param($stmt, "s", $Profile);
-mysqli_stmt_execute($stmt);
-
-$userResult = mysqli_stmt_get_result($stmt);
+$userResult = mysqli_stmt_get_result($userStmt);
 $user = mysqli_fetch_assoc($userResult);
 
-mysqli_stmt_close($stmt);
+mysqli_stmt_close($userStmt);
 
-// If the session belongs to a nonexistent user
 if (!$user) {
-    session_unset();
+    $_SESSION = [];
     session_destroy();
 
-    header('Location: registration.php');
+    header("Location: login.php");
     exit();
 }
 
-// Fetch only the booking belonging to the logged-in customer
-$stmt = mysqli_prepare(
-    $conn,
-    "SELECT * FROM bookings WHERE BId = ? AND Email = ?"
-);
+$customerName = $user['Name'];
+$customerEmail = $user['Email'];
 
-mysqli_stmt_bind_param($stmt, "is", $BId, $Profile);
-mysqli_stmt_execute($stmt);
+// Validate booking ID
+$bookingId = filter_input(INPUT_GET, 'BId', FILTER_VALIDATE_INT);
 
-$bookingResult = mysqli_stmt_get_result($stmt);
-$row = mysqli_fetch_assoc($bookingResult);
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
+    $bookingId = filter_input(INPUT_POST, 'BId', FILTER_VALIDATE_INT);
+}
 
-mysqli_stmt_close($stmt);
-
-// If booking does not exist or does not belong to this customer
-if (!$row) {
-    header('Location: viewbookings.php');
+if (!$bookingId || $bookingId <= 0) {
+    header("Location: viewbookings.php");
     exit();
 }
 
-// Handle booking update
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
+// Generate CSRF token
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
 
-    $Phone = trim($_POST['Phone'] ?? '');
-    $Address = trim($_POST['Address'] ?? '');
-    $Service = trim($_POST['Service'] ?? '');
-    $VisitDate = trim($_POST['VisitDate'] ?? '');
-    $VisitTime = trim($_POST['VisitTime'] ?? '');
+$error = "";
 
-    $allowedServices = [
-        'Plumber',
-        'Electrician',
-        'House Cleaning',
-        'Appliance Servicing'
-    ];
+// Fetch booking belonging to authenticated customer
+$bookingSql = "SELECT BId, Phone, Address, Service, VisitDate, VisitTime
+               FROM bookings
+               WHERE BId = ? AND Email = ?
+               LIMIT 1";
 
-    $errors = [];
+$bookingStmt = mysqli_prepare($conn, $bookingSql);
 
-    if (empty($Phone)) {
-        $errors[] = "Phone number is required.";
+if (!$bookingStmt) {
+    die("Unable to load booking details. Please try again later.");
+}
+
+mysqli_stmt_bind_param($bookingStmt, "is", $bookingId, $customerEmail);
+mysqli_stmt_execute($bookingStmt);
+
+$bookingResult = mysqli_stmt_get_result($bookingStmt);
+$booking = mysqli_fetch_assoc($bookingResult);
+
+mysqli_stmt_close($bookingStmt);
+
+// Reject missing or unauthorized bookings
+if (!$booking) {
+    header("Location: viewbookings.php?error=notfound");
+    exit();
+}
+
+// Populate form with existing booking values
+$phone = $booking['Phone'];
+$address = $booking['Address'];
+$service = $booking['Service'];
+$visitDate = $booking['VisitDate'];
+$visitTime = substr($booking['VisitTime'], 0, 5);
+
+// Handle update submission
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
+
+    $phone = trim($_POST['Phone'] ?? '');
+    $address = trim($_POST['Address'] ?? '');
+    $service = trim($_POST['Service'] ?? '');
+    $visitDate = trim($_POST['VisitDate'] ?? '');
+    $visitTime = trim($_POST['VisitTime'] ?? '');
+
+    $submittedToken = $_POST['csrf_token'] ?? '';
+
+    // Verify CSRF token
+    if (
+        !is_string($submittedToken) ||
+        !hash_equals($_SESSION['csrf_token'], $submittedToken)
+    ) {
+        $error = "Invalid form submission. Please refresh the page and try again.";
     }
 
-    if (empty($Address)) {
-        $errors[] = "Address is required.";
+    // Validate required fields
+    elseif (
+        empty($phone) ||
+        empty($address) ||
+        empty($service) ||
+        empty($visitDate) ||
+        empty($visitTime)
+    ) {
+        $error = "Please complete all the booking fields.";
     }
 
-    if (!in_array($Service, $allowedServices, true)) {
-        $errors[] = "Please select a valid service.";
+    // Validate phone
+    elseif (!preg_match('/^[0-9+\-\s()]{7,20}$/', $phone)) {
+        $error = "Please enter a valid phone number.";
     }
 
-    if (empty($VisitDate)) {
-        $errors[] = "Preferred date is required.";
+    // Validate address
+    elseif (strlen($address) > 500) {
+        $error = "Address must not exceed 500 characters.";
     }
 
-    if (empty($VisitTime)) {
-        $errors[] = "Preferred time is required.";
+    // Validate service
+    elseif (!in_array(
+        $service,
+        ['Plumber', 'Electrician', 'House Cleaning', 'Appliance Servicing'],
+        true
+    )) {
+        $error = "Please select a valid service.";
     }
 
-    if (empty($errors)) {
+    else {
 
-        // Update only the booking belonging to the logged-in customer
-        $updateStmt = mysqli_prepare(
-            $conn,
-            "UPDATE bookings
-             SET Phone = ?, Address = ?, Service = ?, VisitDate = ?, VisitTime = ?
-             WHERE BId = ? AND Email = ?"
-        );
+        // Validate date
+        $dateObject = DateTime::createFromFormat('!Y-m-d', $visitDate);
+        $dateErrors = DateTime::getLastErrors();
 
-        mysqli_stmt_bind_param(
-            $updateStmt,
-            "sssssis",
-            $Phone,
-            $Address,
-            $Service,
-            $VisitDate,
-            $VisitTime,
-            $BId,
-            $Profile
-        );
+        $validDate = $dateObject &&
+            $dateObject->format('Y-m-d') === $visitDate &&
+            ($dateErrors === false ||
+                ($dateErrors['warning_count'] === 0 &&
+                 $dateErrors['error_count'] === 0));
 
-        if (mysqli_stmt_execute($updateStmt)) {
+        if (!$validDate) {
+            $error = "Please select a valid visit date.";
+        } elseif ($visitDate < date('Y-m-d')) {
+            $error = "You cannot select a past visit date.";
+        } elseif (!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $visitTime)) {
+            $error = "Please select a valid visit time.";
+        }
+    }
 
-            mysqli_stmt_close($updateStmt);
+    // Update booking
+    if (empty($error)) {
 
-            echo "<script>
-                alert('Your booking has been updated successfully. Our team will contact you soon.');
-                window.location.href = 'viewbookings.php';
-            </script>";
+        $updateSql = "UPDATE bookings
+                      SET Phone = ?,
+                          Address = ?,
+                          Service = ?,
+                          VisitDate = ?,
+                          VisitTime = ?
+                      WHERE BId = ? AND Email = ?";
 
-            exit();
+        $updateStmt = mysqli_prepare($conn, $updateSql);
+
+        if ($updateStmt) {
+
+            mysqli_stmt_bind_param(
+                $updateStmt,
+                "sssssis",
+                $phone,
+                $address,
+                $service,
+                $visitDate,
+                $visitTime,
+                $bookingId,
+                $customerEmail
+            );
+
+            if (mysqli_stmt_execute($updateStmt)) {
+
+                mysqli_stmt_close($updateStmt);
+
+                // Rotate CSRF token after successful update
+                $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+
+                header("Location: viewbookings.php?updated=success");
+                exit();
+
+            } else {
+                $error = "Unable to update your booking. Please try again.";
+                mysqli_stmt_close($updateStmt);
+            }
 
         } else {
-            echo "<script>alert('Error! Please try again.');</script>";
+            $error = "Something went wrong. Please try again later.";
         }
-
-        mysqli_stmt_close($updateStmt);
-
-    } else {
-        $errorMessage = implode("\\n", $errors);
-
-        echo "<script>
-            alert(" . json_encode($errorMessage) . ");
-        </script>";
     }
-
-    // Preserve submitted values if validation fails
-    $row['Phone'] = $Phone;
-    $row['Address'] = $Address;
-    $row['Service'] = $Service;
-    $row['VisitDate'] = $VisitDate;
-    $row['VisitTime'] = $VisitTime;
 }
-
-// Escape displayed database values
-$customerEmail = htmlspecialchars($user['Email'], ENT_QUOTES, 'UTF-8');
-$customerName = htmlspecialchars($user['Name'], ENT_QUOTES, 'UTF-8');
-$phone = htmlspecialchars($row['Phone'], ENT_QUOTES, 'UTF-8');
-$address = htmlspecialchars($row['Address'], ENT_QUOTES, 'UTF-8');
-$selectedService = $row['Service'];
-$visitDate = htmlspecialchars($row['VisitDate'], ENT_QUOTES, 'UTF-8');
-$visitTime = htmlspecialchars($row['VisitTime'], ENT_QUOTES, 'UTF-8');
 ?>
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-    <title>Book a Service - HomeFix</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            font-family: 'Roboto', sans-serif;
-        }
+    <title>Edit Booking | HomeFix</title>
 
-        body {
-            background-color: #f5f5f5;
-            color: #333;
-        }
-
-        header {
-            background: linear-gradient(to right, #009688, #4caf50);
-            color: white;
-            padding-bottom: 40px;
-        }
-
-        nav {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 20px 60px;
-        }
-
-        .logo {
-            font-size: 1.8em;
-            font-weight: bold;
-        }
-
-        .nav-links {
-            list-style: none;
-            display: flex;
-            gap: 30px;
-        }
-
-        .nav-links li a {
-            color: white;
-            text-decoration: none;
-            font-weight: 500;
-        }
-
-        .hero {
-            text-align: center;
-            margin-top: 40px;
-        }
-
-        .hero h1 {
-            font-size: 2.5em;
-            margin-bottom: 10px;
-        }
-
-        .hero p {
-            font-size: 1.2em;
-            margin-bottom: 20px;
-        }
-
-        .booking-form {
-            max-width: 600px;
-            margin: 60px auto;
-            background-color: white;
-            padding: 30px;
-            border-radius: 12px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-        }
-
-        .booking-form form {
-            display: flex;
-            flex-direction: column;
-        }
-
-        .booking-form label {
-            font-weight: 500;
-            margin-top: 15px;
-            margin-bottom: 5px;
-        }
-
-        .booking-form input,
-        .booking-form select {
-            padding: 12px;
-            border-radius: 8px;
-            border: 1px solid #ccc;
-            font-size: 14px;
-        }
-
-        .booking-form button {
-            margin-top: 25px;
-            padding: 12px;
-            background-color: #009688;
-            color: white;
-            border: none;
-            border-radius: 25px;
-            font-size: 16px;
-            font-weight: bold;
-            cursor: pointer;
-            transition: background-color 0.3s ease;
-        }
-
-        .booking-form button:hover {
-            background-color: #00796b;
-        }
-
-        footer {
-            background-color: #333;
-            color: #fff;
-            padding: 20px 0;
-            text-align: center;
-        }
-
-        @media (max-width: 768px) {
-            nav {
-                flex-direction: column;
-                gap: 20px;
-                padding: 20px;
-            }
-
-            .nav-links {
-                flex-wrap: wrap;
-                justify-content: center;
-                gap: 15px;
-            }
-
-            .booking-form {
-                margin: 30px 15px;
-            }
-        }
-    </style>
+    <link rel="stylesheet" href="assets/css/style.css">
 </head>
 
 <body>
 
-<header>
-    <nav>
-        <div class="logo">HomeFix</div>
+    <!-- Navigation -->
+    <nav class="navbar">
 
-        <ul class="nav-links">
-            <li><a href="index.php">Home</a></li>
-            <li><a href="index.php#services">Services</a></li>
-            <li><a href="viewbookings.php">Bookings</a></li>
-            <li><a href="about.php">About</a></li>
-            <li>
-                <a href="logout.php"
-                   onclick="return confirm('Are you sure you want to Logout?')">
-                    Log Out
-                </a>
-            </li>
-            <li><a href="#"><?= $customerEmail ?></a></li>
-        </ul>
+        <a href="index.php" class="logo">
+            HOME<span>FIX</span>
+        </a>
+
+        <div class="nav-links">
+            <a href="index.php">Home</a>
+            <a href="index.php#services">Services</a>
+            <a href="viewbookings.php" class="active">My Bookings</a>
+            <a href="about.php">About Us</a>
+            <a href="logout.php" class="logout-link">Log Out</a>
+        </div>
+
+        <div class="nav-user">
+            Welcome,
+            <strong>
+                <?php echo htmlspecialchars($customerName, ENT_QUOTES, 'UTF-8'); ?>
+            </strong>
+        </div>
+
     </nav>
 
-    <div class="hero">
-        <h1>Book a Trusted Service</h1>
-        <p>Fast, Reliable, and Affordable Home Services</p>
-    </div>
-</header>
 
-<section class="booking-form">
+    <!-- Page Header -->
+    <section class="page-header">
 
-    <form action="" method="POST">
+        <h1>Edit Your Booking</h1>
 
-        <label for="name">Name:</label>
-        <input
-            type="text"
-            id="name"
-            name="Name"
-            value="<?= $customerName ?>"
-            required
-            readonly
-        />
+        <p>
+            Update the details of your scheduled home service.
+        </p>
 
-        <label for="email">Email:</label>
-        <input
-            type="email"
-            id="email"
-            name="Email"
-            value="<?= $customerEmail ?>"
-            required
-            readonly
-        />
+    </section>
 
-        <label for="phone">Phone:</label>
-        <input
-            type="text"
-            id="phone"
-            name="Phone"
-            value="<?= $phone ?>"
-            required
-        />
 
-        <label for="address">Address:</label>
-        <input
-            type="text"
-            id="address"
-            name="Address"
-            value="<?= $address ?>"
-            required
-        />
+    <!-- Update Form -->
+    <main class="form-container">
 
-        <label for="service">Service:</label>
-        <select id="service" name="Service" required>
-            <option value="">Select Service</option>
+        <h2>Update Booking #<?php echo htmlspecialchars((string)$bookingId, ENT_QUOTES, 'UTF-8'); ?></h2>
 
-            <option value="Plumber"
-                <?= $selectedService == 'Plumber' ? 'selected' : '' ?>>
-                Plumber
-            </option>
+        <p style="text-align:center; color:#718096; margin-bottom:25px;">
+            Make changes to your service appointment.
+        </p>
 
-            <option value="Electrician"
-                <?= $selectedService == 'Electrician' ? 'selected' : '' ?>>
-                Electrician
-            </option>
+        <?php if (!empty($error)): ?>
 
-            <option value="House Cleaning"
-                <?= $selectedService == 'House Cleaning' ? 'selected' : '' ?>>
-                House Cleaning
-            </option>
+            <div class="alert alert-error">
+                <?php echo htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?>
+            </div>
 
-            <option value="Appliance Servicing"
-                <?= $selectedService == 'Appliance Servicing' ? 'selected' : '' ?>>
-                Appliance Servicing
-            </option>
-        </select>
+        <?php endif; ?>
 
-        <label for="date">Preferred Date:</label>
-        <input
-            type="date"
-            id="date"
-            name="VisitDate"
-            value="<?= $visitDate ?>"
-            required
-        />
 
-        <label for="time">Preferred Time:</label>
-        <input
-            type="time"
-            id="time"
-            name="VisitTime"
-            value="<?= $visitTime ?>"
-            required
-        />
+        <form method="POST" action="update.php">
 
-        <button type="submit" name="Submit">Update Booking</button>
+            <input
+                type="hidden"
+                name="BId"
+                value="<?php echo htmlspecialchars((string)$bookingId, ENT_QUOTES, 'UTF-8'); ?>"
+            >
 
-    </form>
+            <input
+                type="hidden"
+                name="csrf_token"
+                value="<?php echo htmlspecialchars($_SESSION['csrf_token'], ENT_QUOTES, 'UTF-8'); ?>"
+            >
 
-</section>
 
-<footer>
-    <p>&copy; 2025 HomeFix. All rights reserved.</p>
-</footer>
+            <div class="form-group">
+
+                <label for="Phone">Phone Number</label>
+
+                <input
+                    type="tel"
+                    id="Phone"
+                    name="Phone"
+                    value="<?php echo htmlspecialchars($phone, ENT_QUOTES, 'UTF-8'); ?>"
+                    maxlength="20"
+                    required
+                >
+
+            </div>
+
+
+            <div class="form-group">
+
+                <label for="Address">Service Address</label>
+
+                <textarea
+                    id="Address"
+                    name="Address"
+                    maxlength="500"
+                    required
+                ><?php echo htmlspecialchars($address, ENT_QUOTES, 'UTF-8'); ?></textarea>
+
+            </div>
+
+
+            <div class="form-group">
+
+                <label for="Service">Select Service</label>
+
+                <select id="Service" name="Service" required>
+
+                    <option value="">-- Choose a Service --</option>
+
+                    <option value="Plumber"
+                        <?php echo $service === 'Plumber' ? 'selected' : ''; ?>>
+                        Plumbing
+                    </option>
+
+                    <option value="Electrician"
+                        <?php echo $service === 'Electrician' ? 'selected' : ''; ?>>
+                        Electrical
+                    </option>
+
+                    <option value="House Cleaning"
+                        <?php echo $service === 'House Cleaning' ? 'selected' : ''; ?>>
+                        House Cleaning
+                    </option>
+
+                    <option value="Appliance Servicing"
+                        <?php echo $service === 'Appliance Servicing' ? 'selected' : ''; ?>>
+                        Appliance Servicing
+                    </option>
+
+                </select>
+
+            </div>
+
+
+            <div class="form-group">
+
+                <label for="VisitDate">Preferred Visit Date</label>
+
+                <input
+                    type="date"
+                    id="VisitDate"
+                    name="VisitDate"
+                    min="<?php echo date('Y-m-d'); ?>"
+                    value="<?php echo htmlspecialchars($visitDate, ENT_QUOTES, 'UTF-8'); ?>"
+                    required
+                >
+
+            </div>
+
+
+            <div class="form-group">
+
+                <label for="VisitTime">Preferred Visit Time</label>
+
+                <input
+                    type="time"
+                    id="VisitTime"
+                    name="VisitTime"
+                    value="<?php echo htmlspecialchars($visitTime, ENT_QUOTES, 'UTF-8'); ?>"
+                    required
+                >
+
+            </div>
+
+
+            <button type="submit" class="btn">
+                Save Changes
+            </button>
+
+        </form>
+
+
+        <div class="form-footer">
+            <a href="viewbookings.php">Back to My Bookings</a>
+        </div>
+
+    </main>
+
+
+    <!-- Footer -->
+    <footer class="footer">
+
+        <p>
+            &copy; <?php echo date("Y"); ?> HomeFix.
+            All rights reserved.
+        </p>
+
+        <p style="margin-top:8px;">
+            Making home services simple and convenient.
+        </p>
+
+    </footer>
 
 </body>
 </html>

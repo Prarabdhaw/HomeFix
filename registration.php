@@ -1,309 +1,240 @@
 
 <?php
-include 'dbconnect.php';
-
 session_name("HomeFix");
 session_start();
 
-// If the customer is already logged in, redirect to the homepage
+require_once 'dbconnect.php';
+
+// Redirect already logged-in users
 if (isset($_SESSION['Login']) && !empty($_SESSION['Login'])) {
-    header('Location: index.php');
+    header("Location: index.php");
     exit();
 }
 
-$Name = $Email = "";
-$Password = $Cpassword = "";
+$name = "";
+$email = "";
+$error = "";
+$success = "";
 
-$NameErr = $EmailErr = $PasswordErr = $CpasswordErr = "";
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
 
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
+    $name = trim($_POST['Name'] ?? '');
+    $email = trim($_POST['Email'] ?? '');
+    $password = $_POST['Password'] ?? '';
+    $confirmPassword = $_POST['ConfirmPassword'] ?? '';
 
-    $flag = true;
-
-    // Name validation
-    $Name = trim($_POST['Name'] ?? '');
-
-    if (empty($Name)) {
-        $NameErr = "Name can't be empty";
-        $flag = false;
+    // Validate name
+    if (empty($name)) {
+        $error = "Please enter your full name.";
     }
 
-    // Email validation
-    $Email = trim($_POST['Email'] ?? '');
+    // Validate email format
+    elseif (!preg_match('/^[A-Za-z]+\.[0-9]{2}@gmail\.com$/', $email)) {
+        $error = "Please enter a valid email (example: john.25@gmail.com).";
+    }
 
-    if (empty($Email)) {
-        $EmailErr = "Email can't be empty";
-        $flag = false;
-    } elseif (!preg_match('/^[A-Za-z]+\.[0-9]{2}@gmail\.com$/', $Email)) {
-        $EmailErr = "Email must be in format name.12@gmail.com";
-        $flag = false;
-    } else {
+    // Validate password length and complexity
+    elseif (
+        strlen($password) < 6 ||
+        !preg_match('/[a-z]/', $password) ||
+        !preg_match('/[A-Z]/', $password) ||
+        !preg_match('/[0-9]/', $password)
+    ) {
+        $error = "Password must contain at least 6 characters, including an uppercase letter, lowercase letter, and number.";
+    }
+
+    // Confirm password
+    elseif ($password !== $confirmPassword) {
+        $error = "Passwords do not match.";
+    }
+
+    else {
 
         // Check whether email already exists
-        $checkStmt = mysqli_prepare(
-            $conn,
-            "SELECT Email FROM userdata WHERE Email = ?"
-        );
+        $checkSql = "SELECT Id FROM userdata WHERE Email = ? LIMIT 1";
+        $checkStmt = mysqli_prepare($conn, $checkSql);
 
-        mysqli_stmt_bind_param($checkStmt, "s", $Email);
-        mysqli_stmt_execute($checkStmt);
+        if ($checkStmt) {
 
-        $checkResult = mysqli_stmt_get_result($checkStmt);
+            mysqli_stmt_bind_param($checkStmt, "s", $email);
+            mysqli_stmt_execute($checkStmt);
 
-        if (mysqli_num_rows($checkResult) > 0) {
-            $EmailErr = "Email already exists";
-            $flag = false;
-        }
+            $checkResult = mysqli_stmt_get_result($checkStmt);
+            $existingUser = mysqli_fetch_assoc($checkResult);
 
-        mysqli_stmt_close($checkStmt);
-    }
+            mysqli_stmt_close($checkStmt);
 
-    // Password validation
-    $Password = $_POST['Password'] ?? '';
+            if ($existingUser) {
 
-    if (empty($Password)) {
-        $PasswordErr = "Password can't be empty";
-        $flag = false;
-    } elseif (!preg_match('/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{6,}$/', $Password)) {
-        $PasswordErr = "Password must be 6+ chars with upper, lower, digit";
-        $flag = false;
-    }
+                $error = "An account with this email already exists.";
 
-    // Confirm password validation
-    $Cpassword = $_POST['Cpassword'] ?? '';
+            } else {
 
-    if (empty($Cpassword)) {
-        $CpasswordErr = "Confirm Password can't be empty";
-        $flag = false;
-    } elseif ($Cpassword !== $Password) {
-        $CpasswordErr = "Passwords do not match";
-        $flag = false;
-    }
+                // Securely hash the password
+                $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
 
-    // Register customer if all validations pass
-    if ($flag) {
+                // Insert new customer
+                $insertSql = "INSERT INTO userdata (Name, Email, Password)
+                              VALUES (?, ?, ?)";
 
-        // Hash password securely
-        $hashedPassword = password_hash($Password, PASSWORD_DEFAULT);
+                $insertStmt = mysqli_prepare($conn, $insertSql);
 
-        $insertStmt = mysqli_prepare(
-            $conn,
-            "INSERT INTO userdata (Name, Email, Password) VALUES (?, ?, ?)"
-        );
+                if ($insertStmt) {
 
-        mysqli_stmt_bind_param(
-            $insertStmt,
-            "sss",
-            $Name,
-            $Email,
-            $hashedPassword
-        );
+                    mysqli_stmt_bind_param(
+                        $insertStmt,
+                        "sss",
+                        $name,
+                        $email,
+                        $hashedPassword
+                    );
 
-        if (mysqli_stmt_execute($insertStmt)) {
+                    if (mysqli_stmt_execute($insertStmt)) {
 
-            echo "<script>
-                alert('Registration successful! Please login.');
-                window.location.href = 'login.php';
-            </script>";
+                        mysqli_stmt_close($insertStmt);
 
-            mysqli_stmt_close($insertStmt);
-            exit();
+                        header("Location: login.php?registered=1");
+                        exit();
+
+                    } else {
+                        $error = "Registration failed. Please try again.";
+                        mysqli_stmt_close($insertStmt);
+                    }
+
+                } else {
+                    $error = "Something went wrong. Please try again later.";
+                }
+            }
 
         } else {
-            echo "<script>alert('Error saving to database. Please try again.');</script>";
+            $error = "Something went wrong. Please try again later.";
         }
-
-        mysqli_stmt_close($insertStmt);
     }
 }
 ?>
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Registration</title>
 
-    <style>
-    body {
-        font-family: Arial, sans-serif;
-        background-color: #f2f2f2;
-        margin: 0;
-        padding: 0;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-    }
+    <title>Create Account | HomeFix</title>
 
-    h1 {
-        margin-top: 40px;
-        color: #333;
-    }
-
-    .container {
-        background-color: #fff;
-        padding: 25px;
-        margin-top: 20px;
-        border-radius: 10px;
-        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-        width: 320px;
-    }
-
-    label {
-        display: block;
-        margin-top: 10px;
-        color: #333;
-        font-weight: bold;
-    }
-
-    input[type="text"],
-    input[type="password"] {
-        width: 100%;
-        padding: 8px;
-        margin-top: 5px;
-        border: 1px solid #ccc;
-        border-radius: 5px;
-        box-sizing: border-box;
-    }
-
-    input[type="submit"] {
-        width: 100%;
-        margin-top: 15px;
-        padding: 10px;
-        background: linear-gradient(to right, #009688, #4caf50);
-        border: none;
-        color: white;
-        font-weight: bold;
-        border-radius: 5px;
-        cursor: pointer;
-    }
-
-    input[type="submit"]:hover {
-        background: linear-gradient(to right, #2c7a73ff, #228725ff);
-    }
-
-    a {
-        color: black;
-        text-decoration: none;
-    }
-
-    .login {
-        text-align: center;
-    }
-
-    header {
-        background: linear-gradient(to right, #009688, #4caf50);
-        color: white;
-        padding-bottom: 0;
-        width: 100%;
-        text-align: center;
-    }
-
-    nav {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 10px 20px;
-        width: 100%;
-        box-sizing: border-box;
-    }
-
-    .hero {
-        text-align: center;
-        margin-top: 40px;
-    }
-
-    .hero h1 {
-        font-size: 2.5em;
-        margin-bottom: 10px;
-        color: white;
-    }
-
-    .hero p {
-        font-size: 1.2em;
-        margin-bottom: 20px;
-    }
-
-    .logo {
-        font-size: 1.8em;
-        font-weight: bold;
-    }
-
-    .error {
-        color: red;
-        font-size: 13px;
-        margin: 5px 0;
-    }
-    </style>
+    <link rel="stylesheet" href="assets/css/style.css">
 </head>
 
 <body>
 
-<header>
-    <nav>
-        <div class="logo">HomeFix</div>
-    </nav>
+    <nav class="navbar">
 
-    <div class="hero">
-        <h1>Book a Trusted Service</h1>
-        <p>Fast, Reliable, and Affordable Home Services</p>
-    </div>
-</header>
+        <a href="registration.php" class="logo">
+            HOME<span>FIX</span>
+        </a>
 
-<h2>Registration Form</h2>
-
-<form action="" method="POST">
-    <div class="container">
-
-        <label for="Name">Name:</label>
-        <input
-            type="text"
-            id="Name"
-            name="Name"
-            value="<?= htmlspecialchars($Name, ENT_QUOTES, 'UTF-8') ?>"
-            required
-        >
-        <p class="error"><?= htmlspecialchars($NameErr, ENT_QUOTES, 'UTF-8') ?></p>
-
-        <label for="Email">Email:</label>
-        <input
-            type="text"
-            id="Email"
-            name="Email"
-            value="<?= htmlspecialchars($Email, ENT_QUOTES, 'UTF-8') ?>"
-            required
-        >
-        <p class="error"><?= htmlspecialchars($EmailErr, ENT_QUOTES, 'UTF-8') ?></p>
-
-        <label for="Password">Password:</label>
-        <input
-            type="password"
-            id="Password"
-            name="Password"
-            required
-        >
-        <p class="error"><?= htmlspecialchars($PasswordErr, ENT_QUOTES, 'UTF-8') ?></p>
-
-        <label for="Cpassword">Confirm Password:</label>
-        <input
-            type="password"
-            id="Cpassword"
-            name="Cpassword"
-            required
-        >
-        <p class="error"><?= htmlspecialchars($CpasswordErr, ENT_QUOTES, 'UTF-8') ?></p>
-
-        <input type="submit" name="Submit" value="Signup">
-
-        <div class="login">
-            <label>
-                Already a user? <a href="login.php">Login</a>
-            </label>
+        <div class="nav-links">
+            <a href="login.php">Login</a>
+            <a href="registration.php" class="active">Create Account</a>
         </div>
 
-    </div>
-</form>
+    </nav>
+
+    <main class="form-container">
+
+        <h2>Create Your Account</h2>
+
+        <p style="text-align:center; color:#718096; margin-bottom:25px;">
+            Join HomeFix and book reliable home services.
+        </p>
+
+        <?php if (!empty($error)): ?>
+            <div class="alert alert-error">
+                <?php echo htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?>
+            </div>
+        <?php endif; ?>
+
+        <form method="POST" action="registration.php">
+
+            <div class="form-group">
+                <label for="Name">Full Name</label>
+
+                <input
+                    type="text"
+                    id="Name"
+                    name="Name"
+                    placeholder="Enter your full name"
+                    value="<?php echo htmlspecialchars($name, ENT_QUOTES, 'UTF-8'); ?>"
+                    maxlength="100"
+                    required
+                    autocomplete="name"
+                >
+            </div>
+
+            <div class="form-group">
+                <label for="Email">Email Address</label>
+
+                <input
+                    type="email"
+                    id="Email"
+                    name="Email"
+                    placeholder="example: john.25@gmail.com"
+                    value="<?php echo htmlspecialchars($email, ENT_QUOTES, 'UTF-8'); ?>"
+                    required
+                    autocomplete="email"
+                >
+
+                <small style="color:#718096;">
+                    Format: firstname.25@gmail.com
+                </small>
+            </div>
+
+            <div class="form-group">
+                <label for="Password">Password</label>
+
+                <input
+                    type="password"
+                    id="Password"
+                    name="Password"
+                    placeholder="Create a password"
+                    required
+                    autocomplete="new-password"
+                >
+
+                <small style="color:#718096;">
+                    Minimum 6 characters, with uppercase, lowercase and a number.
+                </small>
+            </div>
+
+            <div class="form-group">
+                <label for="ConfirmPassword">Confirm Password</label>
+
+                <input
+                    type="password"
+                    id="ConfirmPassword"
+                    name="ConfirmPassword"
+                    placeholder="Re-enter your password"
+                    required
+                    autocomplete="new-password"
+                >
+            </div>
+
+            <button type="submit" class="btn">
+                Create Account
+            </button>
+
+        </form>
+
+        <div class="form-footer">
+            Already have an account?
+            <a href="login.php">Login here</a>
+        </div>
+
+    </main>
+
+    <footer class="footer">
+        <p>&copy; <?php echo date("Y"); ?> HomeFix. All rights reserved.</p>
+    </footer>
 
 </body>
 </html>

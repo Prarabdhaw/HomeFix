@@ -1,17 +1,34 @@
 
 <?php
-include 'dbconnect.php';
 
+// Start the HomeFix session
 session_name("HomeFix");
 session_start();
 
 // Clear all session variables
-session_unset();
+$_SESSION = [];
 
-// Destroy the current session
+// Remove the session cookie
+if (ini_get("session.use_cookies")) {
+
+    $params = session_get_cookie_params();
+
+    setcookie(
+        session_name(),
+        '',
+        time() - 42000,
+        $params["path"],
+        $params["domain"],
+        $params["secure"],
+        $params["httponly"]
+    );
+}
+
+// Destroy the session
 session_destroy();
 
 // Redirect to login page
-header('Location: login.php');
+header("Location: login.php?loggedout=1");
 exit();
+
 ?>
